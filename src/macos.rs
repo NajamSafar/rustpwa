@@ -57,7 +57,7 @@ pub const NOTIFICATION_SHIM: &str = r#"
 #[cfg(target_os = "macos")]
 fn ns_window(window: &gpui_kit::Window) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let handle = window.window_handle().ok()?;
+    let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::AppKit(h) = handle.as_raw() else { return None };
     // SAFETY: GPUI gives a live NSView pointer for this window; we only use it on the main thread.
     let view: &objc2_app_kit::NSView = unsafe { h.ns_view.cast().as_ref() };
