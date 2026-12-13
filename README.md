@@ -16,8 +16,9 @@ default_app = "outlook"
 
 [[app]]
 name = "outlook"
-url = "https://outlook.office.com/mail/"
-internal_domains = ["office.com", "microsoftonline.com", "live.com", "..."]
+url = "https://outlook.cloud.microsoft/mail/"
+internal_domains = []         # extra domains; Microsoft 365 domains are built in
+builtin_domains = true
 external_links = "browser"   # browser | inside | block
 width = 1280
 height = 840

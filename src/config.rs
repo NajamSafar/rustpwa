@@ -7,7 +7,16 @@ use std::path::PathBuf;
 pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) \
      AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
 
+/// Microsoft 365 hosts that always stay inside the window (unless `builtin_domains = false`).
+/// Kept in code, not only in config.toml, so existing configs pick up new Microsoft domains.
 const MS_DOMAINS: &[&str] = &[
+    "cloud.microsoft",
+    "microsoft365.com",
+    "static.microsoft",
+    "msidentity.com",
+    "microsoftonline-p.com",
+    "windows.net",
+    "skype.com",
     "office.com",
     "office365.com",
     "microsoft.com",
@@ -52,6 +61,9 @@ pub struct AppConfig {
     /// Domains (and their subdomains) that load inside the window.
     #[serde(default)]
     pub internal_domains: Vec<String>,
+    /// Also keep the built-in Microsoft 365 domains inside the window.
+    #[serde(default = "yes")]
+    pub builtin_domains: bool,
     #[serde(default)]
     pub external_links: ExternalLinks,
     #[serde(default = "default_width")]
@@ -144,7 +156,8 @@ impl AppConfig {
             name: name.into(),
             url: url.into(),
             user_agent: None,
-            internal_domains: MS_DOMAINS.iter().map(|s| s.to_string()).collect(),
+            internal_domains: Vec::new(),
+            builtin_domains: true,
             external_links: ExternalLinks::Browser,
             width: default_width(),
             height: default_height(),
@@ -175,7 +188,9 @@ impl AppConfig {
             || self
                 .internal_domains
                 .iter()
-                .any(|d| host == *d || host.ends_with(&format!(".{d}")));
+                .map(String::as_str)
+                .chain(self.builtin_domains.then_some(MS_DOMAINS).into_iter().flatten().copied())
+                .any(|d| host == d || host.ends_with(&format!(".{d}")));
         if internal {
             return Route::Inside;
         }
@@ -199,9 +214,9 @@ impl Default for Config {
         Self {
             default_app: default_app(),
             apps: vec![
-                AppConfig::preset("outlook", "https://outlook.office.com/mail/"),
-                AppConfig::preset("calendar", "https://outlook.office.com/calendar/"),
-                AppConfig::preset("teams", "https://teams.microsoft.com/v2/"),
+                AppConfig::preset("outlook", "https://outlook.cloud.microsoft/mail/"),
+                AppConfig::preset("calendar", "https://outlook.cloud.microsoft/calendar/"),
+                AppConfig::preset("teams", "https://teams.cloud.microsoft/"),
             ],
         }
     }
@@ -233,7 +248,7 @@ impl Config {
         let arg = arg.unwrap_or(&self.default_app);
         if arg.starts_with("https://") {
             let mut app = AppConfig::preset(host_of(arg), arg);
-            app.internal_domains.clear();
+            app.builtin_domains = false;
             return Ok(app);
         }
         self.apps
@@ -270,8 +285,10 @@ mod tests {
     #[test]
     fn routing() {
         let app = Config::default().resolve(Some("outlook")).unwrap();
-        assert_eq!(app.route("https://outlook.office.com/mail/"), Route::Inside);
+        assert_eq!(app.route("https://outlook.cloud.microsoft/mail/"), Route::Inside);
         assert_eq!(app.route("https://login.microsoftonline.com/x"), Route::Inside);
+        assert_eq!(app.route("https://outlook.cloud.microsoft/mail/"), Route::Inside);
+        assert_eq!(app.route("https://teams.cloud.microsoft/"), Route::Inside);
         assert_eq!(app.route("https://github.com/"), Route::Browser);
         assert_eq!(app.route("https://office.com.evil.io/"), Route::Browser);
         assert_eq!(app.route("https://user@evil.io:443/office.com"), Route::Browser);
@@ -279,6 +296,16 @@ mod tests {
         let mut blocked = app.clone();
         blocked.external_links = ExternalLinks::Block;
         assert_eq!(blocked.route("https://github.com/"), Route::Block);
+    }
+
+    #[test]
+    fn old_config_with_old_domain_list_still_allows_cloud_microsoft() {
+        let cfg: Config = toml::from_str(
+            "[[app]]\nname = \"outlook\"\nurl = \"https://outlook.office.com/mail/\"\ninternal_domains = [\"office.com\"]\n",
+        )
+        .unwrap();
+        let app = cfg.resolve(Some("outlook")).unwrap();
+        assert_eq!(app.route("https://outlook.cloud.microsoft/mail/"), Route::Inside);
     }
 
     #[test]

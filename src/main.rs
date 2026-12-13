@@ -100,6 +100,7 @@ fn install_menus(app_title: &str, cx: &mut App) {
 }
 
 fn open_external(url: &str) {
+    eprintln!("spa-wrap: opening in browser: {url}");
     let _ = std::process::Command::new("open").arg(url).spawn();
 }
 
