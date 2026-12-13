@@ -1,0 +1,17 @@
+[package]
+name = "spa-wrap"
+version = "0.2.0"
+edition = "2024"
+
+[dependencies]
+gpui-kit = "0.13.0"
+gpui-webview = "0.13.0"
+wry = "0.57.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+dirs = "6"
+
+[profile.release]
+lto = "thin"
+strip = true
