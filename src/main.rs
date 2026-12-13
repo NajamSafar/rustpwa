@@ -17,7 +17,7 @@ use wry::NewWindowResponse;
 
 actions!(
     spa,
-    [Quit, HideWindow, Reload, ZoomIn, ZoomOut, ZoomReset, Back, Forward,
+    [Quit, HideWindow, Minimize, ZoomWindow, CenterWindow, Reload, ZoomIn, ZoomOut, ZoomReset, Back, Forward,
      Cut, Copy, Paste, SelectAll, Undo, Redo]
 );
 
@@ -31,8 +31,17 @@ fn with_webview(cx: &mut App, f: impl FnOnce(&mut WebView)) {
     }
 }
 
+fn with_window(cx: &mut App, f: impl FnOnce(&mut Window)) {
+    if let Some(w) = cx.windows().into_iter().next() {
+        let _ = w.update(cx, |_, window, _| f(window));
+    }
+}
+
 fn install_menus(app_title: &str, cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Minimize, cx| with_window(cx, |w| w.minimize_window()));
+    cx.on_action(|_: &ZoomWindow, cx| with_window(cx, |w| w.zoom_window()));
+    cx.on_action(|_: &CenterWindow, cx| macos::center_key_window(cx));
     cx.on_action(|_: &HideWindow, cx| cx.hide());
     cx.on_action(|_: &Reload, cx| with_webview(cx, |wv| { let _ = wv.raw().reload(); }));
     cx.on_action(|_: &Back, cx| with_webview(cx, |wv| { let _ = wv.back(); }));
@@ -45,6 +54,8 @@ fn install_menus(app_title: &str, cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-w", HideWindow, None),
+        KeyBinding::new("cmd-m", Minimize, None),
+        KeyBinding::new("ctrl-cmd-f", ZoomWindow, None),
         KeyBinding::new("cmd-r", Reload, None),
         KeyBinding::new("cmd-[", Back, None),
         KeyBinding::new("cmd-]", Forward, None),
@@ -79,6 +90,15 @@ fn install_menus(app_title: &str, cx: &mut App) {
                 MenuItem::os_action("Copy", Copy, OsAction::Copy),
                 MenuItem::os_action("Paste", Paste, OsAction::Paste),
                 MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            ],
+            disabled: false,
+        },
+        Menu {
+            name: "Window".into(),
+            items: vec![
+                MenuItem::action("Minimize", Minimize),
+                MenuItem::action("Zoom", ZoomWindow),
+                MenuItem::action("Center", CenterWindow),
             ],
             disabled: false,
         },
@@ -229,7 +249,7 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let page = div().flex_1().w_full().child(self.webview.clone());
-        if self.app.titlebar == Titlebar::Native {
+        if self.app.titlebar != Titlebar::Hidden {
             return div().size_full().flex().flex_col().child(page);
         }
         // Slim strip in place of the title bar: holds the window buttons, drags the window,
@@ -281,7 +301,7 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             install_menus(&app.name, cx);
-            let hidden = app.titlebar == Titlebar::Hidden;
+            let hidden = app.titlebar != Titlebar::Native;
             let h = app.titlebar_height.max(20.);
             let options = WindowOptions {
                 window_bounds: Some(initial_bounds(&app, cx)),
@@ -289,13 +309,18 @@ fn main() {
                     title: Some(app.name.clone().into()),
                     appears_transparent: hidden,
                     // Centre the 12pt traffic lights vertically in the strip.
-                    traffic_light_position: hidden.then(|| point(px(12.), px((h - 12.) / 2.))),
+                    traffic_light_position: (app.titlebar == Titlebar::Hidden).then(|| point(px(12.), px((h - 12.) / 2.))),
                 }),
                 app_id: Some(format!("spa-wrap.{}", app.name)),
                 ..Default::default()
             };
             let app = app.clone();
-            gpui_kit::open_window(options, cx, move |window, cx| Shell::new(app, window, cx))
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                if app.titlebar == Titlebar::None {
+                    macos::hide_window_buttons(window);
+                }
+                Shell::new(app, window, cx)
+            })
                 .detach_and_log_err(cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
             cx.activate(true);

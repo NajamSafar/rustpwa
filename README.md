@@ -23,7 +23,7 @@ external_links = "browser"   # browser | inside | block
 width = 1280
 height = 840
 zoom = 1.0
-titlebar = "hidden"          # hidden | native
+titlebar = "none"            # none | hidden | native
 titlebar_color = "#f3f2f1"   # colour of the slim strip in hidden mode
 titlebar_height = 28
 dock_badge = true            # unread count from the page title on the Dock icon
@@ -38,8 +38,10 @@ notifications = true         # web notifications -> macOS notifications
 CLI: `spa-wrap <app-name>` or `spa-wrap https://any.url`.
 
 ## Window and shortcuts
-- `titlebar = "hidden"` (the default) replaces the title bar with a slim strip that holds the window buttons. Drag the strip to move the window; double-click it to zoom. Set `titlebar_color` to match the site's header.
-- Shortcuts: ⌘Q quit · ⌘W hide (click the Dock icon to bring the window back) · ⌘R reload · ⌘= / ⌘- / ⌘0 zoom · ⌘[ / ⌘] back and forward · the usual Edit shortcuts.
+- `titlebar = "none"` (the default): no title bar and no window buttons, so the page fills the whole window. Resize from the edges. To move or arrange the window, use the **Window** menu (Zoom, Center) or macOS tiling (drag-free: Window → Move & Resize, or Fn-Ctrl-arrow keys on macOS 15).
+- `titlebar = "hidden"`: a slim strip in `titlebar_color` holds the window buttons. Drag the strip to move the window; double-click it to zoom.
+- `titlebar = "native"`: the normal macOS title bar.
+- Shortcuts: ⌘Q quit · ⌘W hide (click the Dock icon to bring the window back) · ⌘M minimise · ⌃⌘F zoom · ⌘R reload · ⌘= / ⌘- / ⌘0 zoom · ⌘[ / ⌘] back and forward · the usual Edit shortcuts.
 
 ## Notes
 - The Dock badge uses the number in the page title, e.g. "(3) Chat | Teams". If a site's title has no count, no badge is shown.

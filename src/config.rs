@@ -48,8 +48,10 @@ pub enum Titlebar {
     /// Standard macOS title bar with the app name.
     Native,
     /// No title bar: a slim strip in `titlebar_color` holds the window buttons and drags the window.
-    #[default]
     Hidden,
+    /// No title bar, no window buttons: the page fills the whole window.
+    #[default]
+    None,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -132,6 +134,9 @@ fn default_zoom() -> f64 {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
+    /// Bumped when defaults change in a way existing configs should follow.
+    #[serde(default)]
+    pub config_version: u32,
     #[serde(default = "default_app")]
     pub default_app: String,
     #[serde(rename = "app", default)]
@@ -162,7 +167,7 @@ impl AppConfig {
             width: default_width(),
             height: default_height(),
             zoom: default_zoom(),
-            titlebar: Titlebar::Hidden,
+            titlebar: Titlebar::None,
             titlebar_color: default_titlebar_color(),
             titlebar_height: default_titlebar_height(),
             dock_badge: true,
@@ -212,6 +217,7 @@ pub fn host_of(url: &str) -> &str {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            config_version: CONFIG_VERSION,
             default_app: default_app(),
             apps: vec![
                 AppConfig::preset("outlook", "https://outlook.cloud.microsoft/mail/"),
@@ -222,7 +228,26 @@ impl Default for Config {
     }
 }
 
+pub const CONFIG_VERSION: u32 = 2;
+
 impl Config {
+    /// Bring an older config up to date. Returns true if anything changed.
+    pub fn migrate(&mut self) -> bool {
+        if self.config_version >= CONFIG_VERSION {
+            return false;
+        }
+        if self.config_version < 2 {
+            // v2: frameless windows by default.
+            for app in &mut self.apps {
+                if app.titlebar == Titlebar::Hidden {
+                    app.titlebar = Titlebar::None;
+                }
+            }
+        }
+        self.config_version = CONFIG_VERSION;
+        true
+    }
+
     pub fn dir() -> PathBuf {
         dirs::config_dir()
             .unwrap_or_else(|| PathBuf::from("."))
@@ -240,7 +265,14 @@ impl Config {
             return Ok(cfg);
         }
         let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+        let mut cfg: Self =
+            toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        if cfg.migrate() {
+            if let Ok(text) = toml::to_string_pretty(&cfg) {
+                let _ = std::fs::write(&path, text);
+            }
+        }
+        Ok(cfg)
     }
 
     /// Resolve the CLI argument: an app name, an https:// URL, or nothing (default app).
@@ -306,6 +338,21 @@ mod tests {
         .unwrap();
         let app = cfg.resolve(Some("outlook")).unwrap();
         assert_eq!(app.route("https://outlook.cloud.microsoft/mail/"), Route::Inside);
+    }
+
+    #[test]
+    fn migrates_old_hidden_titlebar_to_none() {
+        let mut cfg: Config = toml::from_str(
+            "[[app]]\nname = \"outlook\"\nurl = \"https://x.io\"\ntitlebar = \"hidden\"\n[[app]]\nname = \"n\"\nurl = \"https://y.io\"\ntitlebar = \"native\"\n",
+        )
+        .unwrap();
+        assert!(cfg.migrate());
+        assert_eq!(cfg.apps[0].titlebar, Titlebar::None);
+        assert_eq!(cfg.apps[1].titlebar, Titlebar::Native);
+        assert!(!cfg.migrate());
+        // A user who picks "hidden" again after migrating keeps it.
+        cfg.apps[0].titlebar = Titlebar::Hidden;
+        assert!(!cfg.migrate());
     }
 
     #[test]
