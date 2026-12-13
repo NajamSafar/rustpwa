@@ -42,7 +42,12 @@ fn install_menus(app_title: &str, cx: &mut App) {
     cx.on_action(|_: &Minimize, cx| with_window(cx, |w| w.minimize_window()));
     cx.on_action(|_: &ZoomWindow, cx| with_window(cx, |w| w.zoom_window()));
     cx.on_action(|_: &CenterWindow, cx| macos::center_key_window(cx));
-    cx.on_action(|_: &HideWindow, cx| cx.hide());
+    // ⌘W closes a popup window if one is in front, otherwise hides the app.
+    cx.on_action(|_: &HideWindow, cx| {
+        if !macos::close_key_popup() {
+            cx.hide();
+        }
+    });
     cx.on_action(|_: &Reload, cx| with_webview(cx, |wv| { let _ = wv.raw().reload(); }));
     cx.on_action(|_: &Back, cx| with_webview(cx, |wv| { let _ = wv.back(); }));
     cx.on_action(|_: &Forward, cx| with_webview(cx, |wv| { let _ = wv.forward(); }));
@@ -175,26 +180,32 @@ impl Shell {
             });
 
         let builder = if app.notifications {
-            builder
-                .with_initialization_script(macos::NOTIFICATION_SHIM)
-                .with_ipc_handler(|req| {
-                    #[derive(serde::Deserialize)]
-                    struct Msg {
-                        kind: String,
-                        #[serde(default)]
-                        title: String,
-                        #[serde(default)]
-                        body: String,
-                    }
-                    if let Ok(m) = serde_json::from_str::<Msg>(req.body()) {
-                        if m.kind == "notify" {
-                            macos::notify(&m.title, &m.body);
-                        }
-                    }
-                })
+            builder.with_initialization_script(macos::NOTIFICATION_SHIM)
         } else {
             builder
         };
+        let notifications = app.notifications;
+        let builder = builder
+            .with_initialization_script(macos::ESCAPE_SHIM)
+            .with_ipc_handler(move |req| {
+                #[derive(serde::Deserialize)]
+                struct Msg {
+                    kind: String,
+                    #[serde(default)]
+                    title: String,
+                    #[serde(default)]
+                    body: String,
+                }
+                let Ok(m) = serde_json::from_str::<Msg>(req.body()) else { return };
+                match m.kind.as_str() {
+                    "notify" if notifications => macos::notify(&m.title, &m.body),
+                    // Esc in a popup window (pop-out mail, sign-in, ...) closes it.
+                    "escape" => {
+                        macos::close_key_popup();
+                    }
+                    _ => {}
+                }
+            });
 
         #[cfg(target_os = "macos")]
         let builder = {
@@ -316,6 +327,7 @@ fn main() {
             };
             let app = app.clone();
             gpui_kit::open_window(options, cx, move |window, cx| {
+                macos::remember_main_window(window);
                 if app.titlebar == Titlebar::None {
                     macos::hide_window_buttons(window);
                 }

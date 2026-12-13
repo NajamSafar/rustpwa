@@ -98,3 +98,52 @@ pub fn center_key_window(cx: &mut gpui_kit::App) {
 pub fn hide_window_buttons(_window: &gpui_kit::Window) {}
 #[cfg(not(target_os = "macos"))]
 pub fn center_key_window(_cx: &mut gpui_kit::App) {}
+
+/// Injected into every page: Esc that the page itself does not handle asks the app to close
+/// the window if it is a popup. The main window ignores it (see `close_key_popup`).
+pub const ESCAPE_SHIM: &str = r#"
+(function () {
+  if (!window.ipc) return;
+  window.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !e.defaultPrevented && !e.repeat) {
+      window.ipc.postMessage(JSON.stringify({ kind: "escape" }));
+    }
+  });
+})();
+"#;
+
+#[cfg(target_os = "macos")]
+thread_local! {
+    static MAIN_WINDOW: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Remember which NSWindow is the app's main window, so popups can be told apart.
+#[cfg(target_os = "macos")]
+pub fn remember_main_window(window: &gpui_kit::Window) {
+    if let Some(w) = ns_window(window) {
+        MAIN_WINDOW.with(|m| m.set(objc2::rc::Retained::as_ptr(&w) as usize));
+    }
+}
+
+/// Close the front window if it is a popup (any window other than the main one).
+/// Returns true if a popup was closed.
+#[cfg(target_os = "macos")]
+pub fn close_key_popup() -> bool {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSApplication;
+    let Some(mtm) = MainThreadMarker::new() else { return false };
+    let Some(key) = NSApplication::sharedApplication(mtm).keyWindow() else { return false };
+    let main = MAIN_WINDOW.with(|m| m.get());
+    if main == 0 || objc2::rc::Retained::as_ptr(&key) as usize == main {
+        return false;
+    }
+    key.close();
+    true
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn remember_main_window(_window: &gpui_kit::Window) {}
+#[cfg(not(target_os = "macos"))]
+pub fn close_key_popup() -> bool {
+    false
+}
