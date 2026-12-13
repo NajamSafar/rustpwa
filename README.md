@@ -22,6 +22,11 @@ external_links = "browser"   # browser | inside | block
 width = 1280
 height = 840
 zoom = 1.0
+titlebar = "hidden"          # hidden | native
+titlebar_color = "#f3f2f1"   # colour of the slim strip in hidden mode
+titlebar_height = 28
+dock_badge = true            # unread count from the page title on the Dock icon
+notifications = true         # web notifications -> macOS notifications
 # user_agent = "..."         # optional override
 ```
 
@@ -30,3 +35,11 @@ zoom = 1.0
 - Links to `internal_domains` (and the app's own host) open in the window. Other links follow `external_links`. `mailto:` and similar links go to the system.
 
 CLI: `spa-wrap <app-name>` or `spa-wrap https://any.url`.
+
+## Window and shortcuts
+- `titlebar = "hidden"` (the default) replaces the title bar with a slim strip that holds the window buttons. Drag the strip to move the window; double-click it to zoom. Set `titlebar_color` to match the site's header.
+- Shortcuts: ⌘Q quit · ⌘W hide (click the Dock icon to bring the window back) · ⌘R reload · ⌘= / ⌘- / ⌘0 zoom · ⌘[ / ⌘] back and forward · the usual Edit shortcuts.
+
+## Notes
+- The Dock badge uses the number in the page title, e.g. "(3) Chat | Teams". If a site's title has no count, no badge is shown.
+- Notifications are sent through `osascript`, so macOS shows them under "Script Editor". Allow those in System Settings → Notifications the first time.

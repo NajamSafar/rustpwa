@@ -32,6 +32,17 @@ pub enum ExternalLinks {
     Block,
 }
 
+/// Window frame style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Titlebar {
+    /// Standard macOS title bar with the app name.
+    Native,
+    /// No title bar: a slim strip in `titlebar_color` holds the window buttons and drags the window.
+    #[default]
+    Hidden,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub name: String,
@@ -49,6 +60,52 @@ pub struct AppConfig {
     pub height: f32,
     #[serde(default = "default_zoom")]
     pub zoom: f64,
+    #[serde(default)]
+    pub titlebar: Titlebar,
+    /// Hex colour of the slim strip in `hidden` mode, e.g. "#0f6cbd".
+    #[serde(default = "default_titlebar_color")]
+    pub titlebar_color: String,
+    /// Height of the slim strip in `hidden` mode (points).
+    #[serde(default = "default_titlebar_height")]
+    pub titlebar_height: f32,
+    /// Show the unread count from the page title on the Dock icon.
+    #[serde(default = "yes")]
+    pub dock_badge: bool,
+    /// Forward the page's web notifications to macOS notifications.
+    #[serde(default = "yes")]
+    pub notifications: bool,
+}
+
+fn default_titlebar_color() -> String {
+    "#f3f2f1".into()
+}
+fn default_titlebar_height() -> f32 {
+    28.
+}
+fn yes() -> bool {
+    true
+}
+
+/// "#rrggbb" -> 0xrrggbb; falls back to light grey.
+pub fn parse_hex(c: &str) -> u32 {
+    u32::from_str_radix(c.trim_start_matches('#'), 16)
+        .ok()
+        .filter(|_| c.trim_start_matches('#').len() == 6)
+        .unwrap_or(0xf3f2f1)
+}
+
+/// Unread count from a page title such as "(3) Chat | Teams" or "Inbox (12) - Outlook".
+pub fn unread_from_title(title: &str) -> Option<u32> {
+    let mut rest = title;
+    while let Some(i) = rest.find('(') {
+        rest = &rest[i + 1..];
+        if let Some(j) = rest.find(')') {
+            if let Ok(n) = rest[..j].trim().trim_end_matches('+').parse::<u32>() {
+                return Some(n);
+            }
+        }
+    }
+    None
 }
 
 fn default_width() -> f32 {
@@ -92,6 +149,11 @@ impl AppConfig {
             width: default_width(),
             height: default_height(),
             zoom: default_zoom(),
+            titlebar: Titlebar::Hidden,
+            titlebar_color: default_titlebar_color(),
+            titlebar_height: default_titlebar_height(),
+            dock_badge: true,
+            notifications: true,
         }
     }
 
@@ -217,6 +279,16 @@ mod tests {
         let mut blocked = app.clone();
         blocked.external_links = ExternalLinks::Block;
         assert_eq!(blocked.route("https://github.com/"), Route::Block);
+    }
+
+    #[test]
+    fn unread_parsing() {
+        assert_eq!(unread_from_title("(3) Chat | Microsoft Teams"), Some(3));
+        assert_eq!(unread_from_title("Inbox (12) - Outlook"), Some(12));
+        assert_eq!(unread_from_title("Mail (work) (99+)"), Some(99));
+        assert_eq!(unread_from_title("Mail - Outlook"), None);
+        assert_eq!(parse_hex("#0f6cbd"), 0x0f6cbd);
+        assert_eq!(parse_hex("oops"), 0xf3f2f1);
     }
 
     #[test]
